@@ -1,0 +1,11 @@
+# Local junk
+.DS_Store
+Thumbs.db
+*.log
+*.zip
+
+# Exported trips can show where you live
+*.geojson
+
+# Never commit secrets
+.env

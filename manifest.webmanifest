@@ -1,0 +1,14 @@
+{
+  "name": "Trip Window",
+  "short_name": "Trip Window",
+  "description": "Finds the clearest time to drive a route in the next 72 hours.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#faf6ef",
+  "theme_color": "#a5462a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

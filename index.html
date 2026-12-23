@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip Window</title>
+<meta name="theme-color" content="#a5462a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root { --bg:#faf6ef; --panel:#fff; --ink:#2a211c; --mute:#665a51; --line:#e2d8ca; --accent:#a5462a;
+  --good:#0aac23; --warn:#fbb315; --serious:#f18a59; --crit:#dc3c3d; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,"Segoe UI",sans-serif; }
+.app { display:grid; grid-template-columns:320px minmax(0,1fr); min-height:100vh; }
+aside { background:var(--panel); border-right:1px solid var(--line); padding:20px; }
+@media (min-width:821px) { aside { position:sticky; top:0; height:100vh; overflow:auto; } }
+main { padding:24px; max-width:1100px; width:100%; }
+h1 { font-size:22px; margin:0 0 16px; }
+h2 { font-size:18px; margin:0 0 8px; }
+section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:20px; margin-bottom:16px; }
+label { display:block; font-weight:600; margin:12px 0 4px; }
+input, select { width:100%; min-height:44px; font:inherit; color:inherit; padding:8px 10px; border:1px solid #a89c8e; border-radius:6px; background:#fff; }
+button, .btn { font:inherit; font-weight:600; min-height:44px; padding:8px 18px; border-radius:6px; border:1px solid var(--accent); background:#fff; color:var(--accent); cursor:pointer; }
+button.primary { background:var(--accent); color:#fff; }
+button:disabled { opacity:.55; cursor:default; }
+button[aria-pressed="true"] { background:#f6e6dd; border-width:2px; }
+:focus-visible { outline:3px solid #1b5fae; outline-offset:2px; }
+.row { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-start; margin-top:12px; }
+.meta { font:14px/1.5 ui-monospace,Consolas,monospace; color:var(--mute); }
+.small { font-size:14px; color:var(--mute); }
+nav { margin-top:20px; border-top:1px solid var(--line); padding-top:8px; }
+nav button { display:block; width:100%; text-align:left; border:0; background:none; font-weight:400; color:var(--ink); padding:8px 4px; }
+nav button:hover { background:var(--bg); }
+summary { cursor:pointer; min-height:44px; padding:10px 0; font-weight:600; }
+#answer .big { font-size:30px; line-height:1.25; font-weight:700; margin:0; }
+#answer p { margin:8px 0; }
+.chip { display:inline-flex; align-items:center; gap:6px; }
+.sw { display:inline-block; width:14px; height:14px; border-radius:3px; border:1px solid rgba(0,0,0,.25); flex:none; }
+.legend { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:14px; margin:8px 0; }
+.strip { overflow-x:auto; padding-bottom:6px; }
+.bars { display:flex; align-items:flex-end; height:150px; border-bottom:1px solid #a89c8e; }
+.bars button { flex:1 1 0; min-width:10px; height:100%; min-height:0; padding:0 1px; border:0; border-radius:0; background:none; display:flex; align-items:flex-end; }
+.bars button span { display:block; width:100%; border-radius:4px 4px 0 0; }
+.bars button.off span { opacity:.3; }
+.bars button.sel { background:#eadfd0; }
+.bars button:hover { background:#f3ebdf; }
+.days { display:flex; font-size:14px; color:var(--mute); }
+.days div { border-left:1px solid #a89c8e; padding:2px 0 0 5px; white-space:nowrap; overflow:hidden; }
+#map { height:440px; border:1px solid var(--line); border-radius:6px; background:#efe8dc; }
+.tablewrap { overflow-x:auto; }
+table { border-collapse:collapse; width:100%; }
+th, td { text-align:left; padding:8px 12px 8px 0; border-bottom:1px solid var(--line); vertical-align:top; }
+th { font-size:14px; color:var(--mute); }
+td.num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.note { border-left:4px solid var(--accent); padding:4px 0 4px 12px; margin:12px 0; }
+dialog { border:1px solid var(--line); border-radius:8px; max-width:560px; padding:24px; color:var(--ink); }
+[hidden] { display:none !important; }
+@media (max-width:820px) {
+  .app { display:block; } aside { border-right:0; border-bottom:1px solid var(--line); } nav { display:none; }
+  main { padding:12px; } section { padding:16px; } #answer .big { font-size:25px; } #map { height:360px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1>Trip Window</h1>
+    <form id="form">
+      <label for="from">From</label><input id="from" autocomplete="off" placeholder="City, state or address">
+      <label for="to">To</label><input id="to" autocomplete="off" placeholder="City, state or address">
+      <label for="ahead">Leave within the next</label><select id="ahead"></select>
+      <div class="row"><button class="primary" id="go" type="submit">Find the clearest window</button></div>
+      <details id="options">
+        <summary>Driving hours and time</summary>
+        <label for="earliest">Leave no earlier than</label><select id="earliest"></select>
+        <label for="latest">Arrive no later than</label><select id="latest"></select>
+        <label for="drive">Drive time, in hours</label><input id="drive" type="number" min="0.25" max="48" step="0.25">
+        <p class="small">Filled in by the open road router, which tends to run slow. Type your own usual time if you know it.</p>
+      </details>
+    </form>
+    <p class="meta" id="status" role="status"></p>
+    <nav id="nav" aria-label="Sections"></nav>
+  </aside>
+  <main>
+    <section id="answer" data-title="The answer"><h2>The answer</h2><div id="answerBody"><p>Press <b>Find the clearest window</b>.</p></div></section>
+    <div id="results" hidden>
+      <section id="hours" data-title="Every hour"><h2>Every departure hour</h2>
+        <p class="small">Taller means worse weather along the whole drive. Pick a bar to see that departure. Faded bars are outside your driving hours.</p>
+        <div class="legend" id="legend"></div>
+        <div class="strip"><div class="bars" id="bars"></div><div class="days" id="days"></div></div>
+        <p id="picked" aria-live="polite"></p>
+      </section>
+      <section id="mapsec" data-title="Map"><h2>Map</h2>
+        <div class="row" id="routes"></div>
+        <p class="small" id="mapNote"></p><div id="map"><p class="small">Loading ArcGIS map</p></div>
+      </section>
+      <section id="miles" data-title="Mile by mile"><h2>Mile by mile</h2><div class="tablewrap" id="table"></div></section>
+      <section id="arcgis" data-title="Save to ArcGIS"><h2>Save to ArcGIS</h2>
+        <p>Saves the selected departure as a web map in your account: the route colored by weather, the check points, and the live NWS precipitation layer.</p>
+        <div class="row"><button class="primary" id="save" type="button">Preview the web map</button><button id="geo" type="button">Download GeoJSON</button><button id="signout" type="button" hidden>Sign out</button></div>
+        <p class="small" id="saveNote"></p>
+        <details id="setup"><summary>One-time ArcGIS sign-in setup</summary>
+          <ol>
+            <li>In ArcGIS Online, open Content, My content, New item, Developer credentials.</li>
+            <li>Choose OAuth 2.0 credentials.</li>
+            <li>Add this redirect URL: <code id="redirect"></code></li>
+            <li>Create it, then copy the Client ID from the item page into the box below.</li>
+          </ol>
+          <label for="client">Client ID</label><input id="client" autocomplete="off" spellcheck="false">
+          <div class="row"><button id="clientSave" type="button">Keep this Client ID</button></div>
+        </details>
+      </section>
+    </div>
+  </main>
+</div>
+<dialog id="dlg"><h2>Save this web map?</h2><div id="dlgBody"></div>
+  <div class="row"><button class="primary" id="dlgYes" type="button">Save to my ArcGIS</button><button id="dlgNo" type="button">Cancel</button></div>
+  <p id="dlgStatus" role="status"></p></dialog>
+
+<script>
+(function () {
+'use strict';
+/* ENGINE-START: pure functions, no page access */
+const HOUR = 3600e3;
+const SETTINGS = { horizonHours: 72, sampleMiles: 12, windowTolerance: 8, refreezeHours: 18 };
+const LEVELS = [
+  { name: 'Good', max: 15, color: '#0aac23' },
+  { name: 'Some weather', max: 35, color: '#fbb315' },
+  { name: 'Rough', max: 60, color: '#f18a59' },
+  { name: 'Avoid', max: Infinity, color: '#dc3c3d' }
+];
+// Midpoint in inches per 6 hours, by the ArcGIS layer's category code.
+const QPF_INCHES = [0.05, 0.17, 0.37, 0.62, 0.87, 1.25, 1.75, 2.25, 2.75, 3.5, 4.5, 5.5, 7, 9, 11, 13, 15, 17, 19, 20];
+const COVERAGE = { slight_chance: .2, isolated: .2, patchy: .5, chance: .4, scattered: .4, likely: .7, numerous: .8 };
+const WEATHER = { // points at light / moderate / heavy
+  rain: [8, 20, 45], rain_showers: [8, 20, 45], drizzle: [5, 10, 15], thunderstorms: [30, 35, 60],
+  snow: [35, 55, 85], snow_showers: [30, 50, 80], blowing_snow: [50, 60, 85], freezing_rain: [75, 90, 100],
+  freezing_drizzle: [65, 80, 90], sleet: [60, 75, 90], freezing_fog: [50, 60, 80], fog: [18, 22, 45], frost: [5, 5, 5]
+};
+const HAZARDS = { WI: 'wind', HW: 'high wind', FA: 'flood', FL: 'river flood', FF: 'flash flood', WS: 'winter storm', WW: 'winter weather',
+  BZ: 'blizzard', IS: 'ice storm', ZR: 'freezing rain', FG: 'dense fog', LE: 'lake effect snow', SQ: 'snow squall', WC: 'wind chill',
+  CW: 'cold weather', EC: 'extreme cold', SV: 'severe thunderstorm', TO: 'tornado', ZF: 'freezing fog', HT: 'heat', EH: 'extreme heat', XH: 'extreme heat', FW: 'fire weather', TR: 'tropical storm', HU: 'hurricane' };
+const HAZARD_NOT_ROAD = ['FW', 'HT', 'EH', 'XH', 'WC', 'CW', 'EC'];
+
+const level = (score) => LEVELS.findIndex((l) => score < l.max);
+
+function durationMs(iso) {
+  const m = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?$/.exec(iso);
+  if (!m) throw new Error('Unreadable forecast period: ' + iso);
+  return ((+m[1] || 0) * 24 + (+m[2] || 0)) * HOUR + (+m[3] || 0) * 60e3;
+}
+function parseSeries(layer) {
+  return ((layer && layer.values) || []).map((v) => {
+    const [start, length] = v.validTime.split('/');
+    const from = Date.parse(start);
+    return { from, to: from + durationMs(length), value: v.value };
+  });
+}
+const periodAt = (series, t) => (series || []).find((p) => t >= p.from && t < p.to);
+function valueAt(series, t) { const p = periodAt(series, t); return p && p.value !== null ? p.value : null; }
+
+function rainPoints(inches6h) {
+  const curve = [[0, 0], [.05, 12], [.17, 25], [.37, 45], [.62, 58], [.87, 68], [1.25, 80], [2.25, 100]];
+  if (inches6h >= 2.25) return 100;
+  for (let i = 1; i < curve.length; i++) {
+    const [x0, y0] = curve[i - 1], [x1, y1] = curve[i];
+    if (inches6h <= x1) return y0 + (y1 - y0) * (inches6h - x0) / (x1 - x0);
+  }
+  return 100;
+}
+
+/* One place at one moment: a 0-100 penalty and the reasons for it. */
+function assess(sample, t) {
+  const g = sample.grid || {}, reasons = [];
+  const add = (points, text) => { if (points >= 1) reasons.push({ points, text }); };
+  const pop = valueAt(g.pop, t), tempC = valueAt(g.temp, t);
+  const popFactor = pop === null ? 1 : .3 + .7 * pop / 100;
+
+  // Precipitation amount: the ArcGIS layer first, the NWS grid where it has no period.
+  let inches = null, source = null;
+  if (sample.arcgis && sample.arcgisPeriods.some((p) => t >= p.from - 1000 && t <= p.to + 1000)) {
+    const hits = sample.arcgis.filter((p) => t >= p.from - 1000 && t <= p.to + 1000);
+    inches = hits.length ? Math.max(...hits.map((p) => QPF_INCHES[p.category] || 0)) : 0;
+    source = 'ArcGIS';
+  } else {
+    const p = periodAt(g.qpf, t);
+    if (p && p.value !== null) { inches = p.value / 25.4 * 6 / ((p.to - p.from) / HOUR); source = 'NWS'; }
+  }
+  const snow = periodAt(g.snow, t), ice = periodAt(g.ice, t);
+  const snowIn = snow && snow.value ? snow.value / 25.4 : 0, iceIn = ice && ice.value ? ice.value / 25.4 : 0;
+
+  // Weather type and amount describe the same thing, so only the worse one counts.
+  let wet = inches ? rainPoints(inches) * popFactor : 0, wetText = '';
+  for (const w of valueAt(g.weather, t) || []) {
+    if (!w.weather) continue;
+    const scale = WEATHER[w.weather] || [10, 15, 25];
+    const strength = /heavy/.test(w.intensity || '') ? 2 : /light/.test(w.intensity || '') ? 0 : 1;
+    const points = scale[strength] * (COVERAGE[w.coverage] || 1);
+    const text = [w.coverage, w.intensity, w.weather].filter(Boolean).join(' ').replace(/_/g, ' ');
+    if (/fog|frost/.test(w.weather)) add(points, text);
+    else { if (!wetText || points > wet) wetText = text; wet = Math.max(wet, points); }
+  }
+  if (snowIn >= .1) { wet = Math.max(wet, Math.min(95, 35 + snowIn * 18) * popFactor); wetText = (wetText || 'snow') + ', ' + snowIn.toFixed(1) + ' in snow'; }
+  if (inches >= .05 || wet >= 1) add(wet, (wetText || 'rain possible') + (inches ? ' (about ' + inches.toFixed(2) + ' in per 6 h)' : ''));
+  if (iceIn >= .01) add(100, 'ice, ' + iceIn.toFixed(2) + ' in');
+  if (tempC !== null && tempC <= .5 && inches && pop !== null && pop >= 20) add(20, 'near or below freezing while wet');
+
+  // Cold road that was rained on recently: the forecast does not say 'black ice', so infer it.
+  if (tempC !== null && tempC <= 0 && wet < 12) {
+    let hoursAgo = null;
+    for (let h = 1; h <= SETTINGS.refreezeHours && hoursAgo === null; h++) {
+      const q = periodAt(g.qpf, t - h * HOUR), chance = valueAt(g.pop, t - h * HOUR);
+      if (q && q.value >= 1 && (chance === null || chance >= 50)) hoursAgo = h;
+    }
+    if (hoursAgo !== null) add(20, 'icy patches possible, below freezing ' + hoursAgo + ' h after rain or snow');
+  }
+
+  const visM = valueAt(g.vis, t);
+  if (visM !== null) { const mi = visM / 1609.34; if (mi < 5) add(mi < .5 ? 80 : mi < 1 ? 60 : mi < 3 ? 35 : 12, 'visibility ' + mi.toFixed(1) + ' mi'); }
+  const gustK = valueAt(g.gust, t);
+  if (gustK !== null) { const mph = gustK / 1.60934; if (mph >= 30) add(mph >= 58 ? 85 : mph >= 50 ? 60 : mph >= 40 ? 30 : 10, 'gusts ' + Math.round(mph) + ' mph'); }
+  const seen = {};
+  for (const h of valueAt(g.hazards, t) || []) {
+    if (HAZARD_NOT_ROAD.includes(h.phenomenon) || seen[h.phenomenon + h.significance]) continue;
+    seen[h.phenomenon + h.significance] = 1;
+    const kind = { W: 'warning', A: 'watch', Y: 'advisory', S: 'statement' }[h.significance] || 'notice';
+    add({ W: 70, A: 30, Y: 25 }[h.significance] || 10, (HAZARDS[h.phenomenon] || h.phenomenon) + ' ' + kind);
+  }
+  const sky = valueAt(g.sky, t);
+  reasons.sort((a, b) => b.points - a.points);
+  const top = reasons.length ? reasons[0].points : 0;
+  const rest = reasons.slice(1).reduce((s, r) => s + r.points, 0);
+  const score = Math.min(100, top + .25 * rest + (sky || 0) * .05);
+  return { score, reasons, sky, tempF: tempC === null ? null : tempC * 9 / 5 + 32, gustMph: gustK === null ? null : gustK / 1.60934,
+    inches, source, known: source !== null || pop !== null };
+}
+
+function assessTrip(samples, driveHours, depart) {
+  const stops = samples.map((s) => {
+    const t = depart + s.frac * driveHours * HOUR;
+    return Object.assign({ t, miles: s.miles, lon: s.lon, lat: s.lat, dark: isDark(t, s.lat, s.lon) }, assess(s, t));
+  });
+  const mean = stops.reduce((a, s) => a + s.score, 0) / stops.length;
+  const worst = stops.reduce((a, s) => (s.score > a.score ? s : a));
+  const score = .6 * mean + .4 * worst.score;
+  // An average must not hide a bad stretch, so the worst spot sets a floor on the rating.
+  const rating = Math.max(level(score), Math.ceil(level(worst.score) / 2));
+  const skies = stops.filter((s) => s.sky !== null);
+  return { depart, arrive: depart + driveHours * HOUR, stops, worst, score, level: rating,
+    sky: skies.length ? skies.reduce((a, s) => a + s.sky, 0) / skies.length : null,
+    complete: stops.every((s) => s.known), darkHours: stops.filter((s) => s.dark).length / stops.length * driveHours };
+}
+
+/* Sun more than 6 degrees below the horizon counts as dark. */
+function isDark(t, lat, lon) {
+  const rad = Math.PI / 180, d = t / 86400e3 + 2440587.5 - 2451545;
+  const g = (357.529 + .98560028 * d) * rad, q = 280.459 + .98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + .02 * Math.sin(2 * g)) * rad, e = 23.439 * rad;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const ha = (280.46061837 + 360.98564736629 * d + lon) * rad - ra;
+  return Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(ha)) < -6 * rad;
+}
+
+function localParts(t, tz) {
+  const p = {};
+  for (const x of new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(t)) p[x.type] = x.value;
+  return { day: p.year + '-' + p.month + '-' + p.day, hour: +p.hour + p.minute / 60 };
+}
+
+function rank(samples, driveHours, now, hours, tz, aheadHours) {
+  const trips = [];
+  const horizon = now + SETTINGS.horizonHours * HOUR;
+  for (let t = Math.ceil(now / HOUR) * HOUR; t <= now + aheadHours * HOUR && t + driveHours * HOUR <= horizon; t += HOUR) {
+    const trip = assessTrip(samples, driveHours, t);
+    if (!trip.complete) continue; // never rank an hour the forecast does not cover
+    const a = localParts(trip.depart, tz), b = localParts(trip.arrive, tz);
+    trip.day = a.day;
+    trip.allowed = a.hour >= hours.earliest && (hours.latest >= 24 ? b.day === a.day || b.hour === 0 : a.day === b.day && b.hour <= hours.latest);
+    trips.push(trip);
+  }
+  const bestRun = (list) => {
+    if (!list.length) return null;
+    const low = list.reduce((a, b) => (b.level < a.level || (b.level === a.level && b.score < a.score) ? b : a));
+    const near = list.filter((x) => x.level === low.level && x.score <= low.score + SETTINGS.windowTolerance);
+    const runs = [];
+    for (const x of near) {
+      const last = runs[runs.length - 1];
+      if (last && x.depart - last[last.length - 1].depart === HOUR) last.push(x); else runs.push([x]);
+    }
+    const run = runs.reduce((a, b) => (b.length > a.length ? b : a));
+    return { first: run[0], last: run[run.length - 1], best: run.reduce((a, b) => (b.score < a.score ? b : a)) };
+  };
+  const allowed = trips.filter((x) => x.allowed), best = bestRun(allowed);
+  const other = best && bestRun(allowed.filter((x) => x.day !== best.best.day));
+  const anyHour = trips.length ? trips.reduce((a, b) => (b.score < a.score ? b : a)) : null;
+  return { trips, best, other, anyHour };
+}
+
+/* Evenly spaced check points with the fraction of drive time reached at each. */
+function samplePoints(coords, metres, seconds) {
+  const cumM = [0], cumS = [0];
+  metres.forEach((m, i) => { cumM.push(cumM[i] + m); cumS.push(cumS[i] + seconds[i]); });
+  const total = cumM[cumM.length - 1], totalS = cumS[cumS.length - 1];
+  const n = Math.min(40, Math.max(2, Math.round(total / 1609.34 / SETTINGS.sampleMiles)));
+  const out = [];
+  for (let k = 0, i = 0; k <= n; k++) {
+    const target = total * k / n;
+    while (i < cumM.length - 1 && cumM[i] < target) i++;
+    out.push({ index: i, lon: coords[i][0], lat: coords[i][1], miles: cumM[i] / 1609.34, frac: totalS ? cumS[i] / totalS : 0 });
+  }
+  return out;
+}
+/* ENGINE-END */
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids.filter((k) => k !== null && k !== undefined)); return n; };
+const LAYER = 'https://services9.arcgis.com/RHVPKKiFTONKtxq3/arcgis/rest/services/NDFD_Precipitation_v1/FeatureServer/0';
+const LAYER_ITEM = 'f9e9283b9c9741d09aad633f68758bf6';
+const SDK = 'https://js.arcgis.com/5.2/';
+const PORTAL = 'https://www.arcgis.com';
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('tripwindow.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('tripwindow.' + k, JSON.stringify(v)); } catch (e) { /* storage full or off: the app still works */ } }
+};
+const prefs = Object.assign({ from: '', to: '', earliest: 6, latest: 22, ahead: 72 }, store.get('prefs', {}));
+let state = null, selected = null, busy = false;
+
+const fmt = (t, o) => new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: state.tz }, o)).format(t);
+const clock = (t) => fmt(t, { hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+const dayName = (t) => fmt(t, { weekday: 'long', month: 'short', day: 'numeric' });
+const hoursText = (h) => { const m = Math.round(h * 60); return (m >= 60 ? Math.floor(m / 60) + ' h ' : '') + (m % 60 ? m % 60 + ' min' : ''); };
+const say = (t) => { $('status').textContent = t; };
+const swatch = (lv) => { const s = el('span', { className: 'sw' }); s.style.background = LEVELS[lv].color; return s; };
+const chip = (lv) => el('span', { className: 'chip' }, swatch(lv), LEVELS[lv].name);
+
+async function getJson(url, what, tries) {
+  let last;
+  for (let i = 0; i < (tries || 3); i++) {
+    if (i) await new Promise((r) => setTimeout(r, 700 * i));
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(25000) });
+      if (!res.ok) { last = new Error(what + ' answered ' + res.status); if (res.status === 404) break; continue; }
+      const data = await res.json();
+      if (data.error) { last = new Error(what + ': ' + (data.error.message || 'error')); continue; }
+      return data;
+    } catch (e) { last = new Error(what + ' could not be reached'); }
+  }
+  throw last;
+}
+async function pool(items, size, fn) {
+  const out = new Array(items.length); let next = 0;
+  await Promise.all(Array.from({ length: size }, async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); } }));
+  return out;
+}
+
+async function locate(text) {
+  if (!text.trim()) throw new Error('Type a start and an end first');
+  const d = await getJson('https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&countryCode=USA&maxLocations=1&SingleLine=' + encodeURIComponent(text), 'The ArcGIS address finder');
+  const c = (d.candidates || [])[0];
+  if (!c || c.score < 75) throw new Error('No match for "' + text + '". Try adding the state');
+  return { lon: c.location.x, lat: c.location.y, name: c.address };
+}
+
+async function getRoutes(a, b) {
+  const d = await getJson('https://router.project-osrm.org/route/v1/driving/' + a.lon + ',' + a.lat + ';' + b.lon + ',' + b.lat +
+    '?overview=full&geometries=geojson&annotations=duration,distance&steps=true&alternatives=true', 'The road router');
+  return d.routes.map((r) => {
+    const byRoad = {};
+    for (const s of r.legs[0].steps) { const n = (s.ref || s.name || '').split(';')[0].trim(); if (n) byRoad[n] = (byRoad[n] || 0) + s.distance; }
+    const roads = Object.keys(byRoad).sort((x, y) => byRoad[y] - byRoad[x]).slice(0, 2);
+    const ann = r.legs[0].annotation;
+    return { name: roads.join(' and ') || 'Route', miles: r.distance / 1609.34, routerHours: r.duration / 3600,
+      coords: r.geometry.coordinates, samples: samplePoints(r.geometry.coordinates, ann.distance, ann.duration) };
+  });
+}
+
+async function loadWeather(samples) {
+  let nwsFail = 0, arcFail = 0, tz = null, updated = null;
+  const grids = {};
+  let periods = null;
+  try {
+    const p = await getJson(LAYER + '/query?where=1%3D1&outFields=fromdate,todate&returnDistinctValues=true&returnGeometry=false&f=json', 'The ArcGIS layer');
+    periods = p.features.map((f) => ({ from: f.attributes.fromdate, to: f.attributes.todate }));
+  } catch (e) { /* counted below */ }
+  let done = 0;
+  await pool(samples, 5, async (s) => {
+    const arc = periods && getJson(LAYER + '/query?where=1%3D1&geometry=' + s.lon + ',' + s.lat + '&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=category,fromdate,todate&returnGeometry=false&f=json', 'The ArcGIS layer')
+      .then((d) => { s.arcgis = d.features.map((f) => ({ category: f.attributes.category, from: f.attributes.fromdate, to: f.attributes.todate })); s.arcgisPeriods = periods; })
+      .catch(() => { arcFail++; });
+    if (!periods) arcFail++;
+    try {
+      const pt = (await getJson('https://api.weather.gov/points/' + s.lat.toFixed(4) + ',' + s.lon.toFixed(4), 'The National Weather Service')).properties;
+      if (!tz) tz = pt.timeZone;
+      const url = pt.forecastGridData;
+      grids[url] = grids[url] || getJson(url, 'The National Weather Service').then((d) => {
+        const p = d.properties;
+        if (!updated || p.updateTime < updated) updated = p.updateTime;
+        return { temp: parseSeries(p.temperature), pop: parseSeries(p.probabilityOfPrecipitation), qpf: parseSeries(p.quantitativePrecipitation),
+          snow: parseSeries(p.snowfallAmount), ice: parseSeries(p.iceAccumulation), gust: parseSeries(p.windGust), vis: parseSeries(p.visibility),
+          sky: parseSeries(p.skyCover), weather: parseSeries(p.weather), hazards: parseSeries(p.hazards) };
+      });
+      s.grid = await grids[url];
+    } catch (e) { nwsFail++; s.grid = null; }
+    await arc;
+    say('Checking weather along the route: ' + (++done) + ' of ' + samples.length);
+  });
+  if (nwsFail === samples.length && arcFail === samples.length) throw new Error('Neither weather source could be reached');
+  return { tz: tz || Intl.DateTimeFormat().resolvedOptions().timeZone, updated: updated ? Date.parse(updated) : null, nwsFail, arcFail, n: samples.length };
+}
+
+async function find() {
+  if (busy) return;
+  busy = true; $('go').disabled = true;
+  try {
+    say('Finding the route');
+    const [a, b] = await Promise.all([locate($('from').value), locate($('to').value)]);
+    const routes = await getRoutes(a, b);
+    prefs.from = $('from').value; prefs.to = $('to').value; store.set('prefs', prefs);
+    await useRoute({ a, b, routes, index: 0 });
+  } catch (e) { fail(e); }
+  busy = false; $('go').disabled = false;
+}
+async function useRoute(next) {
+  const r = next.routes[next.index];
+  const w = await loadWeather(r.samples);
+  state = Object.assign(next, { weather: w, tz: w.tz, fetched: Date.now(), driveHours: Math.round(r.routerHours * 4) / 4 });
+  $('drive').value = state.driveHours;
+  saveState();
+  render();
+}
+function fail(e) {
+  say(e.message + '.' + (state ? ' Still showing the result from ' + clock(state.fetched) + '.' : ' Then try again.'));
+}
+
+function render() {
+  const now = Date.now(), r = state.routes[state.index];
+  state.ranked = rank(r.samples, state.driveHours, now, prefs, state.tz, prefs.ahead);
+  const k = state.ranked;
+  $('results').hidden = false;
+  say('Forecast fetched ' + dayName(state.fetched) + ', ' + clock(state.fetched) + '.');
+  const body = $('answerBody'); body.replaceChildren();
+  const old = (now - state.fetched) / HOUR;
+  if (old > 2) body.append(el('p', { className: 'note', textContent: 'This is a saved forecast, ' + Math.round(old) + ' hours old. Press Find the clearest window to refresh it.' }));
+  if (!k.best) {
+    body.append(el('p', { className: 'big', textContent: 'No departure fits in the next ' + prefs.ahead + ' hours.' }), el('p', { textContent: k.trips.length ? 'Your driving hours rule out every departure. Look further ahead, or widen them under Driving hours and time.' : 'The drive would run past the end of the 72-hour forecast. Check the drive time.' }));
+    selected = k.trips[0] || null;
+  } else {
+    const { first, last, best } = k.best;
+    selected = best;
+    const span = first === last ? 'at ' + clock(first.depart) : 'between ' + clock(first.depart) + ' and ' + clock(last.depart);
+    body.append(el('p', { className: 'meta', textContent: state.a.name + ' to ' + state.b.name + ', ' + Math.round(r.miles) + ' mi, ' + hoursText(state.driveHours) }),
+      el('p', { className: 'big', textContent: 'Leave ' + dayName(first.depart) + ', ' + span + '.' }),
+      el('p', {}, 'Leaving at ' + clock(best.depart) + ' gets you there by ' + clock(best.arrive) + '. Weather on the way: ', chip(best.level), '. ' + describe(best)));
+    const against = [];
+    if (first.depart - now < 3 * HOUR) against.push('it leaves soon, so there is little time to get ready');
+    if (best.darkHours >= .4) against.push('about ' + hoursText(best.darkHours) + ' of it is in the dark');
+    if (best.depart - now > 48 * HOUR) against.push('it is more than two days out, where the forecast is least certain');
+    if (best.level > 0) against.push('it is only the least bad choice, not a good drive');
+    if (last.depart - first.depart < 2 * HOUR) against.push('the window is short, so a late start loses it');
+    body.append(el('p', { className: 'note' }, el('b', { textContent: 'The case against: ' }), (against.length ? against.join('; ') : 'nothing strong in the forecast') + '. ',
+      k.other ? 'If that day does not work, the next best is ' + dayName(k.other.best.depart) + ' at ' + clock(k.other.best.depart) + ' (' + LEVELS[k.other.best.level].name.toLowerCase() + '). ' + describe(k.other.best) : 'No other day in the next ' + prefs.ahead + ' hours fits your driving hours.'));
+    if (k.anyHour && k.anyHour.level < best.level) body.append(el('p', { textContent: 'Outside your driving hours, ' + dayName(k.anyHour.depart) + ' at ' + clock(k.anyHour.depart) + ' looks better (' + LEVELS[k.anyHour.level].name.toLowerCase() + ').' }));
+  }
+  const w = state.weather, gaps = [];
+  if (w.arcFail) gaps.push('ArcGIS layer missing at ' + w.arcFail + ' of ' + w.n + ' points, NWS amounts used there');
+  if (w.nwsFail) gaps.push('hourly NWS data missing at ' + w.nwsFail + ' of ' + w.n + ' points, so wind, fog and ice are not judged there');
+  if (gaps.length) body.append(el('p', { className: 'note', textContent: 'Incomplete data: ' + gaps.join('; ') + '.' }));
+
+  $('legend').replaceChildren(...LEVELS.map((l, i) => chip(i)));
+  const bars = $('bars'), days = $('days'); bars.style.minWidth = days.style.minWidth = k.trips.length * 13 + 'px'; bars.replaceChildren(); days.replaceChildren();
+  let day = null;
+  k.trips.forEach((x) => {
+    const inner = el('span'); inner.style.height = Math.max(4, x.score) + '%'; inner.style.background = LEVELS[x.level].color;
+    const label = dayName(x.depart) + ', leave ' + clock(x.depart) + ': ' + LEVELS[x.level].name + '. ' + describe(x);
+    const b = el('button', { type: 'button', title: label, className: x.allowed ? '' : 'off' }, inner);
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', () => { selected = x; show(); });
+    x.bar = b; bars.append(b);
+    if (!day || day.id !== x.day) { day = { id: x.day, n: 0, node: el('div') , t: x.depart }; days.append(day.node); }
+    day.n++; day.node.style.flex = day.n + ' 1 0';
+    day.node.textContent = day.n < 4 ? '' : fmt(day.t, { weekday: 'short', day: 'numeric' }) + ', from ' + clock(day.t);
+  });
+  $('routes').replaceChildren(...state.routes.map((x, i) => {
+    const b = el('button', { type: 'button', textContent: x.name + ', ' + Math.round(x.miles) + ' mi' });
+    b.setAttribute('aria-pressed', String(i === state.index));
+    b.addEventListener('click', async () => {
+      if (busy || i === state.index) return;
+      busy = true;
+      try { await useRoute({ a: state.a, b: state.b, routes: state.routes, index: i }); } catch (e) { fail(e); }
+      busy = false;
+    });
+    return b;
+  }));
+  show();
+}
+
+function describe(trip) {
+  const w = trip.worst;
+  if (!w.reasons.length) return 'No rain, snow, ice, fog or strong wind forecast at any check point' + (trip.sky === null ? '.' : ', under about ' + Math.round(trip.sky) + '% cloud.');
+  return 'Worst spot: mile ' + Math.round(w.miles) + ' around ' + clock(w.t) + ', ' + w.reasons.slice(0, 3).map((x) => x.text).join(', ') + '.';
+}
+
+function show() {
+  if (!selected) { $('picked').textContent = ''; $('table').replaceChildren(); return; }
+  state.ranked.trips.forEach((x) => { x.bar.classList.toggle('sel', x === selected); x.bar.setAttribute('aria-pressed', String(x === selected)); });
+  $('picked').replaceChildren(el('b', { textContent: 'Leave ' + dayName(selected.depart) + ', ' + clock(selected.depart) + ', arrive ' + clock(selected.arrive) + ': ' }), chip(selected.level), '. ' + describe(selected));
+  const head = el('tr'); ['Mile', 'Time', 'Weather', 'Temp', 'Why'].forEach((h) => head.append(el('th', { textContent: h, scope: 'col' })));
+  const tb = el('tbody');
+  selected.stops.forEach((s) => tb.append(el('tr', {}, el('td', { className: 'num', textContent: Math.round(s.miles) }), el('td', { className: 'num', textContent: clock(s.t) + (s.dark ? ', dark' : '') }),
+    el('td', {}, chip(level(s.score))), el('td', { className: 'num', textContent: s.tempF === null ? 'n/a' : Math.round(s.tempF) + ' F' }),
+    el('td', { textContent: s.reasons.map((x) => x.text).join(', ') || (s.sky === null ? 'dry' : 'dry, ' + Math.round(s.sky) + '% cloud') }))));
+  $('table').replaceChildren(el('table', {}, el('thead', {}, head), tb));
+  drawMap().catch(() => { $('mapNote').textContent = 'The ArcGIS map could not be loaded. Everything else still works.'; });
+}
+
+/* Route pieces, each centred on a check point and carrying its weather. */
+function pieces() {
+  const r = state.routes[state.index], s = r.samples;
+  return s.map((p, i) => {
+    const from = i ? Math.floor((s[i - 1].index + p.index) / 2) : 0;
+    const to = i < s.length - 1 ? Math.floor((p.index + s[i + 1].index) / 2) : r.coords.length - 1;
+    return { path: r.coords.slice(from, to + 1), stop: selected.stops[i] };
+  });
+}
+const attrs = (s) => ({ weather: LEVELS[level(s.score)].name, mile: Math.round(s.miles), passing_at: dayName(s.t) + ', ' + clock(s.t), why: s.reasons.map((x) => x.text).join(', ') || 'dry', temp_f: s.tempF === null ? null : Math.round(s.tempF) });
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).concat(255);
+const stamp = (t) => "TIMESTAMP '" + new Date(t).toISOString().slice(0, 19).replace('T', ' ') + "'";
+const layerFilter = () => { const mid = (selected.depart + selected.arrive) / 2; return 'fromdate <= ' + stamp(mid) + ' AND todate >= ' + stamp(mid); };
+
+let sdkPromise = null, mapParts = null;
+function loadSdk() {
+  if (sdkPromise) return sdkPromise;
+  sdkPromise = new Promise((resolve, reject) => {
+    document.head.append(el('link', { rel: 'stylesheet', href: SDK + 'esri/themes/light/main.css' }));
+    const s = el('script', { type: 'module', src: SDK });
+    s.addEventListener('load', () => (window.$arcgis ? resolve(window.$arcgis) : reject(new Error('ArcGIS map library did not start'))));
+    s.addEventListener('error', () => reject(new Error('ArcGIS map library could not be reached')));
+    document.head.append(s);
+  });
+  sdkPromise.catch(() => { sdkPromise = null; });
+  return sdkPromise;
+}
+async function drawMap() {
+  const sdk = await loadSdk();
+  if (!mapParts) mapParts = (async () => {
+    const [EsriMap, MapView, GraphicsLayer, FeatureLayer] = await sdk.import(['@arcgis/core/Map.js', '@arcgis/core/views/MapView.js', '@arcgis/core/layers/GraphicsLayer.js', '@arcgis/core/layers/FeatureLayer.js']);
+    $('map').replaceChildren();
+    const rain = new FeatureLayer({ url: LAYER, opacity: .45, title: 'NWS precipitation forecast', definitionExpression: '1=0' });
+    const route = new GraphicsLayer({ title: 'Trip' });
+    const view = new MapView({ container: $('map'), map: new EsriMap({ basemap: 'topo-vector', layers: [rain, route] }), constraints: { rotationEnabled: false, snapToZoom: false } });
+    return { rain, route, view, framed: null };
+  })();
+  const m = await mapParts;
+  m.rain.definitionExpression = layerFilter();
+  m.route.removeAll();
+  const parts = pieces(), sr = { wkid: 4326 };
+  m.route.add({ geometry: { type: 'polyline', paths: [state.routes[state.index].coords], spatialReference: sr }, symbol: { type: 'simple-line', color: '#2a211c', width: 8 } });
+  parts.forEach((p) => m.route.add({ geometry: { type: 'polyline', paths: [p.path], spatialReference: sr }, symbol: { type: 'simple-line', color: LEVELS[level(p.stop.score)].color, width: 5 } }));
+  parts.forEach((p) => { const a = attrs(p.stop); m.route.add({ geometry: { type: 'point', longitude: p.stop.lon, latitude: p.stop.lat }, attributes: a,
+    symbol: { type: 'simple-marker', size: 10, color: LEVELS[level(p.stop.score)].color, outline: { color: '#2a211c', width: 1.5 } },
+    popupTemplate: { title: 'Mile {mile}: {weather}', content: '{passing_at}. {why}.' } }); });
+  $('mapNote').textContent = 'Shading is the NWS precipitation layer for the 6-hour period around ' + clock((selected.depart + selected.arrive) / 2) + ' ' + fmt(selected.depart, { weekday: 'long' }) + '. Tap a dot for that spot.';
+  const key = state.index + state.a.name + state.b.name;
+  if (m.framed !== key) { m.framed = key; const xs = state.routes[state.index].coords; const lon = xs.map((c) => c[0]), lat = xs.map((c) => c[1]);
+const lo = mercator(Math.min(...lon), Math.min(...lat)), hi = mercator(Math.max(...lon), Math.max(...lat));
+    await m.view.when();
+    m.view.extent = { xmin: lo[0] - 3e4, ymin: lo[1] - 3e4, xmax: hi[0] + 3e4, ymax: hi[1] + 3e4, spatialReference: { wkid: 102100 } }; }
+}
+
+/* ---------- ArcGIS account ---------- */
+function mercator(lon, lat) { return [lon * 20037508.342789244 / 180, Math.log(Math.tan((90 + lat) * Math.PI / 360)) / (Math.PI / 180) * 20037508.342789244 / 180]; }
+function webMapJson() {
+  const sr = { wkid: 102100, latestWkid: 3857 };
+  const fields = [['OBJECTID', 'esriFieldTypeOID'], ['weather', 'esriFieldTypeString'], ['mile', 'esriFieldTypeInteger'], ['passing_at', 'esriFieldTypeString'], ['why', 'esriFieldTypeString'], ['temp_f', 'esriFieldTypeInteger']]
+    .map(([name, type]) => Object.assign({ name, alias: name.replace(/_/g, ' '), type }, type === 'esriFieldTypeString' ? { length: 500 } : {}));
+  const line = (c, w) => ({ type: 'esriSLS', style: 'esriSLSSolid', color: c, width: w });
+  const layer = (id, title, geometryType, symbol, geometry) => ({ id, title, layerType: 'ArcGISFeatureLayer', visibility: true, opacity: 1,
+    featureCollection: { layers: [{ id: 0, layerDefinition: { name: title, type: 'Feature Layer', geometryType, objectIdField: 'OBJECTID', fields, spatialReference: sr,
+      drawingInfo: { renderer: { type: 'uniqueValue', field1: 'weather', uniqueValueInfos: LEVELS.map((l) => ({ value: l.name, label: l.name, symbol: symbol(rgb(l.color)) })) } } },
+      popupInfo: { title: 'Mile {mile}: {weather}', description: '{passing_at}. {why}. {temp_f} F.', fieldInfos: [] },
+      featureSet: { geometryType, spatialReference: sr, features: pieces().map((p, i) => ({ attributes: Object.assign({ OBJECTID: i + 1 }, attrs(p.stop)), geometry: Object.assign(geometry(p), { spatialReference: sr }) })) } }] } });
+  const c = state.routes[state.index].coords.map((p) => mercator(p[0], p[1])), xs = c.map((p) => p[0]), ys = c.map((p) => p[1]);
+  return {
+    version: '2.31', authoringApp: 'TripWindow', authoringAppVersion: '1', spatialReference: sr,
+    initialState: { viewpoint: { targetGeometry: { xmin: Math.min(...xs) - 3e4, ymin: Math.min(...ys) - 1e4, xmax: Math.max(...xs) + 3e4, ymax: Math.max(...ys) + 1e4, spatialReference: sr } } },
+    baseMap: { title: 'Topographic', baseMapLayers: [{ id: 'topo', title: 'World Topographic Map', layerType: 'ArcGISTiledMapServiceLayer', url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer', visibility: true, opacity: 1 }] },
+    operationalLayers: [
+      { id: 'nws-precip', title: 'NWS precipitation forecast', layerType: 'ArcGISFeatureLayer', itemId: LAYER_ITEM, url: LAYER, opacity: .45, visibility: true, layerDefinition: { definitionExpression: layerFilter() } },
+      layer('trip-route', 'Trip weather by segment', 'esriGeometryPolyline', (k) => line(k, 5), (p) => ({ paths: [p.path.map((x) => mercator(x[0], x[1]))] })),
+      layer('trip-points', 'Trip check points', 'esriGeometryPoint', (k) => ({ type: 'esriSMS', style: 'esriSMSCircle', size: 9, color: k, outline: line([42, 33, 28, 255], 1) }), (p) => { const m = mercator(p.stop.lon, p.stop.lat); return { x: m[0], y: m[1] }; })
+    ]
+  };
+}
+const mapTitle = () => 'Trip window: ' + state.a.name + ' to ' + state.b.name + ', ' + fmt(selected.depart, { month: 'short', day: 'numeric' }) + ' ' + clock(selected.depart);
+const canSignIn = () => location.protocol === 'https:' || location.hostname === 'localhost';
+let identity = null;
+async function auth() {
+  const clientId = store.get('client', '');
+  if (!clientId || !canSignIn()) return null;
+  if (!identity) {
+    const [id, OAuthInfo] = await (await loadSdk()).import(['@arcgis/core/identity/IdentityManager.js', '@arcgis/core/identity/OAuthInfo.js']);
+    id.registerOAuthInfos([new OAuthInfo({ appId: clientId, portalUrl: PORTAL, popup: false, authNamespace: 'trip-window' })]);
+    identity = id;
+  }
+  return identity;
+}
+async function credential() { const id = await auth(); if (!id) return null; try { return await id.checkSignInStatus(PORTAL + '/sharing'); } catch (e) { return null; } }
+
+async function previewSave() {
+  if (!canSignIn()) { $('saveNote').textContent = 'Signing in needs the app at a web address, not opened as a file. Download GeoJSON works here, and you can drop that file onto Map Viewer.'; return; }
+  if (!store.get('client', '')) { $('setup').open = true; $('client').focus(); $('saveNote').textContent = 'Do the one-time setup below first.'; return; }
+  let cred = await credential();
+  if (!cred) { store.set('pending', selected.depart); $('saveNote').textContent = 'Opening ArcGIS sign-in'; await identity.getCredential(PORTAL + '/sharing'); return; }
+  $('dlgBody').replaceChildren(el('p', {}, 'This creates one new item in the account ', el('b', { textContent: cred.userId }), '. It is private until you share it, and nothing else is changed.'),
+    el('p', { className: 'meta', textContent: mapTitle() }),
+    el('ul', {}, el('li', { textContent: 'Live NWS precipitation layer, filtered to your trip time' }), el('li', { textContent: 'Route in ' + selected.stops.length + ' pieces, colored by weather' }), el('li', { textContent: selected.stops.length + ' check points with times and reasons' })));
+  $('dlgStatus').textContent = ''; $('dlgYes').hidden = false; $('dlgYes').disabled = false; $('dlgNo').textContent = 'Cancel';
+  $('dlg').showModal();
+}
+async function confirmSave() {
+  $('dlgYes').disabled = true; $('dlgStatus').textContent = 'Saving';
+  try {
+    const cred = await credential();
+    if (!cred) throw new Error('You are signed out. Cancel and try again');
+    const [request] = await (await loadSdk()).import(['@arcgis/core/request.js']);
+    const res = await request(PORTAL + '/sharing/rest/content/users/' + encodeURIComponent(cred.userId) + '/addItem', { method: 'post', responseType: 'json',
+      query: { f: 'json', type: 'Web Map', title: mapTitle(), tags: 'trip window, weather', snippet: LEVELS[selected.level].name + '. ' + describe(selected), text: JSON.stringify(webMapJson()) } });
+    if (!res.data || !res.data.success) throw new Error('ArcGIS did not confirm the save');
+    $('dlgStatus').replaceChildren('Saved. ', el('a', { href: PORTAL + '/apps/mapviewer/index.html?webmap=' + res.data.id, target: '_blank', rel: 'noopener', textContent: 'Open it in Map Viewer' }));
+    $('dlgYes').hidden = true; $('dlgNo').textContent = 'Close';
+  } catch (e) { $('dlgStatus').textContent = 'Not saved: ' + e.message + '. Your trip is still here.'; $('dlgYes').disabled = false; }
+}
+function downloadGeo() {
+  const features = [];
+  pieces().forEach((p) => features.push({ type: 'Feature', properties: attrs(p.stop), geometry: { type: 'LineString', coordinates: p.path } }));
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ type: 'FeatureCollection', features })], { type: 'application/geo+json' }));
+  const a = el('a', { href: url, download: 'trip-window.geojson' }); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/* ---------- start ---------- */
+function start() {
+  $('from').value = prefs.from; $('to').value = prefs.to;
+  const label = (h) => (h % 24 === 0 ? 'Midnight' : h === 12 ? 'Noon' : (h % 12) + (h < 12 ? ' AM' : ' PM'));
+  for (let h = 0; h < 24; h++) $('earliest').append(el('option', { value: h, textContent: label(h) }));
+  for (let h = 1; h <= 24; h++) $('latest').append(el('option', { value: h, textContent: label(h) }));
+  for (let h = 6; h <= 72; h += 6) $('ahead').append(el('option', { value: h, textContent: h + ' hours' }));
+  $('ahead').value = prefs.ahead;
+  $('earliest').value = prefs.earliest; $('latest').value = prefs.latest;
+  for (const id of ['earliest', 'latest', 'ahead']) $(id).addEventListener('change', () => { prefs[id] = +$(id).value; store.set('prefs', prefs); if (state) render(); });
+  $('drive').addEventListener('change', () => { const v = +$('drive').value; if (state && v >= .25 && v <= 48) { state.driveHours = v; saveState(); render(); } });
+  $('form').addEventListener('submit', (e) => { e.preventDefault(); find(); });
+  document.querySelectorAll('section[data-title]').forEach((s) => { const b = el('button', { type: 'button', textContent: s.dataset.title }); b.dataset.jump = s.id;
+    b.addEventListener('click', () => s.scrollIntoView({ block: 'start' })); $('nav').append(b); });
+  $('save').addEventListener('click', () => previewSave().catch((e) => { $('saveNote').textContent = 'ArcGIS sign-in did not finish: ' + e.message; }));
+  $('geo').addEventListener('click', downloadGeo);
+  $('dlgYes').addEventListener('click', confirmSave); $('dlgNo').addEventListener('click', () => $('dlg').close());
+  $('redirect').textContent = canSignIn() ? location.origin + location.pathname : 'shown here once the app is at a web address';
+  $('client').value = store.get('client', '');
+  $('clientSave').addEventListener('click', () => { store.set('client', $('client').value.trim()); location.reload(); });
+  $('signout').addEventListener('click', () => { identity.destroyCredentials(); location.reload(); });
+
+  const saved = store.get('last', null);
+  if (saved && saved.routes) { try { state = saved; render(); } catch (e) { state = null; $('results').hidden = true; } }
+  const pending = store.get('pending', null);
+  if (store.get('client', '') && canSignIn()) credential().then((c) => {
+    if (!c) return;
+    $('signout').hidden = false; $('saveNote').textContent = 'Signed in as ' + c.userId + '.';
+    if (pending && state) { store.set('pending', null); selected = state.ranked.trips.find((x) => x.depart === pending) || selected; show(); previewSave(); }
+  }).catch(() => { $('saveNote').textContent = 'ArcGIS sign-in is unavailable right now.'; });
+  if ('serviceWorker' in navigator && canSignIn()) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+function saveState() { const { ranked, ...keep } = state; store.set('last', keep); }
+start();
+}());
+</script>
+</body>
+</html>
